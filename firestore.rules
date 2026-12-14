@@ -1,0 +1,1938 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // PILLAR 0: GLOBAL DEFAULT DENY SAFETY NET
+    // Everything is private and denied by default unless explicitly permitted.
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES & IDENTITY HELPERS
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPairId(id) {
+      return id is string
+        && id.size() >= 3
+        && id.size() <= 257
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string
+        && code.size() >= 8
+        && code.size() <= 32
+        && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string
+        && d.size() == 10
+        && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidOptionalDateStr(d) {
+      return d is string
+        && (d.size() == 0 || (d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function isValidTimeStr(t) {
+      return t is string
+        && t.size() == 5
+        && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidOptionalTimeStr(t) {
+      return t is string
+        && (t.size() == 0 || isValidTimeStr(t));
+    }
+
+    function isValidIsoTimestamp(ts) {
+      return ts is string
+        && ts.size() >= 10
+        && ts.size() <= 40
+        && ts.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\\.[0-9]{1,3})?)?(Z|[+\\-][0-9]{2}:[0-9]{2})?)?$');
+    }
+
+    function isValidOptionalIsoTimestamp(ts) {
+      return ts is string
+        && (ts.size() == 0 || isValidIsoTimestamp(ts));
+    }
+
+    function pairId(uid1, uid2) {
+      return uid1 < uid2 ? uid1 + '_' + uid2 : uid2 + '_' + uid1;
+    }
+
+    // Master Gate: Active linked partner check.
+    // Deleting /partnerships/{pairId} revokes partner access instantaneously.
+    function isLinkedPartner(ownerUid) {
+      return isSignedIn()
+        && request.auth.uid != ownerUid
+        && exists(/databases/$(database)/documents/partnerships/$(pairId(ownerUid, request.auth.uid)))
+        && get(/databases/$(database)/documents/partnerships/$(pairId(ownerUid, request.auth.uid))).data.status == 'active';
+    }
+
+    // Master Gate: Active member of a specific partnership document.
+    // Deleting /partnerships/{pid} revokes access to all partnership subcollections instantaneously.
+    function isActivePartnershipMember(pid) {
+      return isSignedIn()
+        && isValidPairId(pid)
+        && exists(/databases/$(database)/documents/partnerships/$(pid))
+        && get(/databases/$(database)/documents/partnerships/$(pid)).data.status == 'active'
+        && request.auth.uid in get(/databases/$(database)/documents/partnerships/$(pid)).data.members;
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (PILLAR 2: ANTI-UPDATE-GAP & STRICT ALLOWLISTS)
+    // =========================================================================
+
+    function isValidUserAccount(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'themePreference', 'currency',
+          'defaultHourlyRate', 'overtimeMultiplier', 'workPattern', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'themePreference', 'currency',
+          'defaultHourlyRate', 'overtimeMultiplier', 'workPattern', 'aiAssistantEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.themePreference in ['dark', 'light', 'system']
+        && data.currency in ['USD', 'GBP', 'EUR', 'AUD', 'CAD']
+        && data.defaultHourlyRate is number && data.defaultHourlyRate >= 0 && data.defaultHourlyRate <= 10000
+        && data.overtimeMultiplier is number && data.overtimeMultiplier >= 1 && data.overtimeMultiplier <= 5
+        && data.workPattern is string && data.workPattern.size() >= 1 && data.workPattern.size() <= 60
+        && (!('aiAssistantEnabled' in data) || data.aiAssistantEnabled is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartnerAvailability(data, uid) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'status', 'statusUntil', 'label', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'status', 'statusUntil', 'label',
+          'homeTimeZone', 'travelBeforeMinutes', 'travelAfterMinutes', 'nightShiftSleepMinutes',
+          'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.status in ['working', 'sleeping', 'away', 'free']
+        && data.statusUntil is string && data.statusUntil.size() <= 40
+        && data.label is string && data.label.size() <= 120
+        && (
+          !('homeTimeZone' in data)
+          || (
+            data.homeTimeZone is string
+            && data.homeTimeZone.size() <= 60
+            && (data.homeTimeZone.size() == 0 || data.homeTimeZone.matches('^[A-Za-z0-9_/+\\-]+$'))
+          )
+        )
+        && (
+          !('travelBeforeMinutes' in data)
+          || (data.travelBeforeMinutes is number && data.travelBeforeMinutes >= 0 && data.travelBeforeMinutes <= 240)
+        )
+        && (
+          !('travelAfterMinutes' in data)
+          || (data.travelAfterMinutes is number && data.travelAfterMinutes >= 0 && data.travelAfterMinutes <= 240)
+        )
+        && (
+          !('nightShiftSleepMinutes' in data)
+          || (data.nightShiftSleepMinutes is number && data.nightShiftSleepMinutes >= 0 && data.nightShiftSleepMinutes <= 720)
+        )
+        && data.updatedAt is timestamp;
+    }
+
+    // Strict allowlist: NEVER permits pay, overtime money, or private notes.
+    function isValidPartnerShift(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'kind', 'shiftCategory', 'startAt', 'endAt', 'location', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'kind', 'shiftCategory', 'startAt', 'endAt', 'location',
+          'isAwayFromHome', 'source', 'externalUid', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.kind in ['shift', 'trip']
+        && data.shiftCategory in ['day', 'night', 'swing', 'on_call', 'travel', 'off']
+        && isValidIsoTimestamp(data.startAt)
+        && isValidIsoTimestamp(data.endAt)
+        && data.location is string && data.location.size() <= 100
+        && (!('isAwayFromHome' in data) || data.isAwayFromHome is bool)
+        && (!('source' in data) || data.source in ['manual', 'ics', 'screenshot'])
+        && (!('externalUid' in data) || (data.externalUid is string && data.externalUid.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateShiftDetail(data, uid, shiftId) {
+      return data.keys().hasAll([
+          'ownerId', 'shiftId', 'hourlyRate', 'overtimeHours', 'overtimeMultiplier',
+          'shiftAllowance', 'estimatedPay', 'privateNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'shiftId', 'hourlyRate', 'overtimeHours', 'overtimeMultiplier',
+          'shiftAllowance', 'estimatedPay', 'privateNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.shiftId == shiftId
+        && isValidId(data.shiftId)
+        && data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 10000
+        && data.overtimeHours is number && data.overtimeHours >= 0 && data.overtimeHours <= 72
+        && data.overtimeMultiplier is number && data.overtimeMultiplier >= 1 && data.overtimeMultiplier <= 5
+        && data.shiftAllowance is number && data.shiftAllowance >= 0 && data.shiftAllowance <= 50000
+        && data.estimatedPay is number && data.estimatedPay >= 0 && data.estimatedPay <= 500000
+        && data.privateNotes is string && data.privateNotes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateEvent(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'kind', 'startAt', 'endAt', 'location', 'notes', 'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'kind', 'startAt', 'endAt', 'location', 'notes', 'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.kind in ['event', 'date_plan', 'reminder']
+        && isValidIsoTimestamp(data.startAt)
+        && isValidOptionalIsoTimestamp(data.endAt)
+        && data.location is string && data.location.size() <= 100
+        && data.notes is string && data.notes.size() <= 1000
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedEvent(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'kind', 'startAt', 'endAt', 'location', 'sharedNote', 'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'kind', 'startAt', 'endAt', 'location', 'sharedNote', 'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.kind in ['event', 'date_plan', 'reminder']
+        && isValidIsoTimestamp(data.startAt)
+        && isValidOptionalIsoTimestamp(data.endAt)
+        && data.location is string && data.location.size() <= 100
+        && data.sharedNote is string && data.sharedNote.size() <= 400
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSleepLog(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'bedtime', 'wakeTime', 'durationHours', 'quality', 'sleepType', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'bedtime', 'wakeTime', 'durationHours', 'quality', 'sleepType', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && isValidDateStr(data.date)
+        && isValidTimeStr(data.bedtime)
+        && isValidTimeStr(data.wakeTime)
+        && data.durationHours is number && data.durationHours > 0 && data.durationHours <= 24
+        && data.quality is number && data.quality >= 1 && data.quality <= 5
+        && data.sleepType in ['night', 'day_recovery', 'nap']
+        && data.notes is string && data.notes.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWellbeingCheckin(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'energyLevel', 'fatigueLevel', 'mood', 'caffeineCutoffOk', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'energyLevel', 'fatigueLevel', 'mood', 'caffeineCutoffOk', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && isValidDateStr(data.date)
+        && data.energyLevel is number && data.energyLevel >= 1 && data.energyLevel <= 5
+        && data.fatigueLevel is number && data.fatigueLevel >= 1 && data.fatigueLevel <= 5
+        && data.mood in ['great', 'steady', 'stretched', 'drained']
+        && data.caffeineCutoffOk is bool
+        && data.notes is string && data.notes.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMoneyEntry(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'type', 'title', 'category', 'amount', 'date', 'dueDate', 'isPaid', 'recurring', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'type', 'title', 'category', 'amount', 'date', 'dueDate', 'isPaid', 'recurring', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.type in ['pay', 'overtime', 'expense', 'bill']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000
+        && isValidDateStr(data.date)
+        && isValidOptionalDateStr(data.dueDate)
+        && data.isPaid is bool
+        && data.recurring in ['none', 'weekly', 'fortnightly', 'monthly']
+        && data.notes is string && data.notes.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBudget(data, uid) {
+      return data.keys().hasAll(['ownerId', 'category', 'monthlyLimit', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'category', 'monthlyLimit', 'createdAt', 'updatedAt'])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+        && data.monthlyLimit is number && data.monthlyLimit > 0 && data.monthlyLimit <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLifeTask(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'priority', 'dueDate', 'completed', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'priority', 'dueDate', 'completed', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.priority in ['low', 'medium', 'high']
+        && isValidOptionalDateStr(data.dueDate)
+        && data.completed is bool
+        && data.notes is string && data.notes.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHabit(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'targetPerWeek', 'completedDates', 'streakCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'targetPerWeek', 'completedDates', 'streakCount', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.targetPerWeek is number && data.targetPerWeek >= 1 && data.targetPerWeek <= 7
+        && data.completedDates is list
+        && data.completedDates.size() <= 60
+        && (
+          data.completedDates.size() == 0
+          || (
+            isValidDateStr(data.completedDates[0])
+            && isValidDateStr(data.completedDates[data.completedDates.size() - 1])
+          )
+        )
+        && data.streakCount is number && data.streakCount >= 0 && data.streakCount <= 3650
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGoal(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'category', 'targetValue', 'currentValue', 'unit', 'targetDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'category', 'targetValue', 'currentValue', 'unit', 'targetDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+        && data.targetValue is number && data.targetValue > 0 && data.targetValue <= 100000000
+        && data.currentValue is number && data.currentValue >= 0 && data.currentValue <= 100000000
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && isValidOptionalDateStr(data.targetDate)
+        && data.notes is string && data.notes.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateNote(data, uid) {
+      return data.keys().hasAll(['ownerId', 'title', 'body', 'pinned', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'body', 'pinned', 'createdAt', 'updatedAt'])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() <= 4000
+        && data.pinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartnerInvite(data, inviteCode) {
+      return data.keys().hasAll([
+          'inviteCode', 'inviterUid', 'inviterDisplayName', 'status',
+          'acceptedByUid', 'acceptedByDisplayName', 'createdAt', 'expiresAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'inviteCode', 'inviterUid', 'inviterDisplayName', 'status',
+          'acceptedByUid', 'acceptedByDisplayName', 'createdAt', 'expiresAt', 'updatedAt'
+        ])
+        && data.inviteCode == inviteCode
+        && isValidInviteCode(data.inviteCode)
+        && isValidId(data.inviterUid)
+        && data.inviterDisplayName is string && data.inviterDisplayName.size() >= 1 && data.inviterDisplayName.size() <= 80
+        && data.status in ['pending', 'awaiting_confirmation', 'confirmed', 'revoked']
+        && data.acceptedByUid is string && data.acceptedByUid.size() <= 128
+        && data.acceptedByDisplayName is string && data.acceptedByDisplayName.size() <= 80
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartnership(data, pid) {
+      return data.keys().hasAll([
+          'pairId', 'userA', 'userB', 'members', 'userADisplayName',
+          'userBDisplayName', 'inviteCode', 'status', 'linkedAt'
+        ])
+        && data.keys().hasOnly([
+          'pairId', 'userA', 'userB', 'members', 'userADisplayName',
+          'userBDisplayName', 'inviteCode', 'status', 'linkedAt'
+        ])
+        && data.pairId == pid
+        && isValidPairId(data.pairId)
+        && isValidId(data.userA)
+        && isValidId(data.userB)
+        && data.userA < data.userB
+        && data.pairId == pairId(data.userA, data.userB)
+        && data.members is list
+        && data.members.size() == 2
+        && data.members[0] == data.userA
+        && data.members[1] == data.userB
+        && data.userADisplayName is string && data.userADisplayName.size() >= 1 && data.userADisplayName.size() <= 80
+        && data.userBDisplayName is string && data.userBDisplayName.size() >= 1 && data.userBDisplayName.size() <= 80
+        && isValidInviteCode(data.inviteCode)
+        && data.status == 'active'
+        && data.linkedAt is timestamp;
+    }
+
+    function isValidShiftType(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'code', 'isOff', 'startTime', 'endTime',
+          'unpaidBreakMinutes', 'color', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'code', 'isOff', 'startTime', 'endTime',
+          'unpaidBreakMinutes', 'color', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 6
+        && data.isOff is bool
+        && isValidOptionalTimeStr(data.startTime)
+        && isValidOptionalTimeStr(data.endTime)
+        && data.unpaidBreakMinutes is number && data.unpaidBreakMinutes >= 0 && data.unpaidBreakMinutes <= 240
+        && data.color in ['amber', 'sky', 'indigo', 'emerald', 'rose', 'violet', 'teal', 'slate']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRotaConfig(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'patternName', 'cycleStartDate', 'cycleDays', 'timeZone', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'patternName', 'cycleStartDate', 'cycleDays', 'timeZone', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.patternName is string && data.patternName.size() >= 1 && data.patternName.size() <= 80
+        && isValidDateStr(data.cycleStartDate)
+        && data.cycleDays is list
+        && data.cycleDays.size() >= 1
+        && data.cycleDays.size() <= 84
+        && isValidId(data.cycleDays[0])
+        && isValidId(data.cycleDays[data.cycleDays.size() - 1])
+        && data.timeZone is string
+        && data.timeZone.size() >= 1
+        && data.timeZone.size() <= 60
+        && data.timeZone.matches('^[A-Za-z0-9_/+\\-]+$')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDayOverride(data, uid, dateKey) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'overrideType', 'shiftTypeId', 'customLabel',
+          'startTime', 'endTime', 'unpaidBreakMinutes', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'overrideType', 'shiftTypeId', 'customLabel',
+          'startTime', 'endTime', 'unpaidBreakMinutes', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.date == dateKey
+        && isValidDateStr(data.date)
+        && data.overrideType in ['swap', 'sickness', 'annual_leave', 'overtime']
+        && data.shiftTypeId is string && data.shiftTypeId.size() <= 128
+        && data.customLabel is string && data.customLabel.size() <= 60
+        && isValidOptionalTimeStr(data.startTime)
+        && isValidOptionalTimeStr(data.endTime)
+        && data.unpaidBreakMinutes is number && data.unpaidBreakMinutes >= 0 && data.unpaidBreakMinutes <= 240
+        && data.note is string && data.note.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Strict allowlist: stores ONLY timing/label/colour — NEVER pay or private notes.
+    function isValidManualShift(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'title', 'code', 'startTime', 'endTime',
+          'unpaidBreakMinutes', 'color', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'title', 'code', 'startTime', 'endTime',
+          'unpaidBreakMinutes', 'color', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && isValidDateStr(data.date)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 6
+        && isValidTimeStr(data.startTime)
+        && isValidTimeStr(data.endTime)
+        && data.unpaidBreakMinutes is number && data.unpaidBreakMinutes >= 0 && data.unpaidBreakMinutes <= 240
+        && data.color in ['amber', 'sky', 'indigo', 'emerald', 'rose', 'violet', 'teal', 'slate']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-only learned roster code definitions (never holds screenshots or employer credentials).
+    function isValidRosterCode(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'code', 'label', 'isOff', 'isAwayFromHome',
+          'startTime', 'endTime', 'shiftCategory', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'code', 'label', 'isOff', 'isAwayFromHome',
+          'startTime', 'endTime', 'shiftCategory', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.code is string
+        && data.code.size() >= 1
+        && data.code.size() <= 24
+        && data.code.matches('^[A-Z0-9_/+\\-\\. ]+$')
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 60
+        && data.isOff is bool
+        && data.isAwayFromHome is bool
+        && isValidOptionalTimeStr(data.startTime)
+        && isValidOptionalTimeStr(data.endTime)
+        && data.shiftCategory in ['day', 'night', 'swing', 'on_call', 'travel', 'off']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier B (partner-visible read-only): dated repeating rota pattern.
+    // Strict allowlist: timing/cycle only — NEVER pay or private notes.
+    function isValidRotaPattern(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'patternName', 'effectiveFrom', 'effectiveTo',
+          'cycleStartDate', 'cycleDays', 'timeZone', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'patternName', 'effectiveFrom', 'effectiveTo',
+          'cycleStartDate', 'cycleDays', 'timeZone', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.patternName is string && data.patternName.size() >= 1 && data.patternName.size() <= 80
+        && isValidDateStr(data.effectiveFrom)
+        && isValidOptionalDateStr(data.effectiveTo)
+        && (data.effectiveTo == '' || data.effectiveTo >= data.effectiveFrom)
+        && isValidDateStr(data.cycleStartDate)
+        && data.cycleDays is list
+        && data.cycleDays.size() >= 1
+        && data.cycleDays.size() <= 84
+        && isValidId(data.cycleDays[0])
+        && isValidId(data.cycleDays[data.cycleDays.size() - 1])
+        && data.timeZone is string
+        && data.timeZone.size() >= 1
+        && data.timeZone.size() <= 60
+        && data.timeZone.matches('^[A-Za-z0-9_/+\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier A (strictly owner-only): annual leave allowance & leave year settings.
+    function isValidLeaveAllowance(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'unit', 'annualAllowance', 'carriedOver',
+          'leaveYearStartMonth', 'leaveYearStartDay', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'unit', 'annualAllowance', 'carriedOver',
+          'leaveYearStartMonth', 'leaveYearStartDay', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.unit in ['days', 'hours']
+        && data.annualAllowance is number && data.annualAllowance >= 0 && data.annualAllowance <= 3000
+        && data.carriedOver is number && data.carriedOver >= -500 && data.carriedOver <= 1000
+        && data.leaveYearStartMonth is number && data.leaveYearStartMonth >= 1 && data.leaveYearStartMonth <= 12
+        && data.leaveYearStartDay is number && data.leaveYearStartDay >= 1 && data.leaveYearStartDay <= 28
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier A (strictly owner-only): private overtime log entries.
+    function isValidOvertimeLog(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'label', 'startTime', 'endTime',
+          'minutes', 'multiplier', 'compensation', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'label', 'startTime', 'endTime',
+          'minutes', 'multiplier', 'compensation', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && isValidDateStr(data.date)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 60
+        && isValidOptionalTimeStr(data.startTime)
+        && isValidOptionalTimeStr(data.endTime)
+        && data.minutes is number && data.minutes >= 1 && data.minutes <= 1440
+        && data.multiplier is number && data.multiplier >= 1 && data.multiplier <= 5
+        && data.compensation in ['paid', 'toil']
+        && data.note is string && data.note.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier A (strictly owner-only): private exercise plans scheduled around shifts.
+    function isValidExercisePlan(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'title', 'activityType', 'startTime',
+          'durationMinutes', 'intensity', 'shiftContext', 'completed', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'title', 'activityType', 'startTime',
+          'durationMinutes', 'intensity', 'shiftContext', 'completed', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && isValidDateStr(data.date)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.activityType in ['walk', 'run', 'gym', 'yoga', 'cycle', 'swim', 'home', 'other']
+        && isValidOptionalTimeStr(data.startTime)
+        && data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 360
+        && data.intensity in ['gentle', 'moderate', 'strong']
+        && data.shiftContext is string && data.shiftContext.size() <= 60
+        && data.completed is bool
+        && data.notes is string && data.notes.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier C (active partnership collaborative): shared shopping/grocery item.
+    function isValidShoppingItem(data, pid) {
+      return data.keys().hasAll([
+          'pairId', 'addedByUid', 'addedByName', 'name', 'quantity',
+          'category', 'checked', 'checkedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'pairId', 'addedByUid', 'addedByName', 'name', 'quantity',
+          'category', 'checked', 'checkedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.pairId == pid
+        && isValidPairId(data.pairId)
+        && isValidId(data.addedByUid)
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.quantity is string && data.quantity.size() <= 30
+        && data.category in ['produce', 'dairy', 'pantry', 'household', 'pharmacy', 'other']
+        && data.checked is bool
+        && data.checkedByName is string && data.checkedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier C (active partnership collaborative): shared date & day-off bucket list idea.
+    function isValidCoupleIdea(data, pid) {
+      return data.keys().hasAll([
+          'pairId', 'addedByUid', 'addedByName', 'title', 'category',
+          'durationBucket', 'notes', 'done', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'pairId', 'addedByUid', 'addedByName', 'title', 'category',
+          'durationBucket', 'notes', 'done', 'createdAt', 'updatedAt'
+        ])
+        && data.pairId == pid
+        && isValidPairId(data.pairId)
+        && isValidId(data.addedByUid)
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category in ['food', 'outdoors', 'at_home', 'day_trip', 'treat']
+        && data.durationBucket in ['quick', 'half_day', 'full_day']
+        && data.notes is string && data.notes.size() <= 300
+        && data.done is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier C (active partnership collaborative): shared household pinboard note, chore, or countdown.
+    function isValidHouseholdNote(data, pid) {
+      return data.keys().hasAll([
+          'pairId', 'addedByUid', 'addedByName', 'text', 'kind',
+          'targetDate', 'done', 'pinned', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'pairId', 'addedByUid', 'addedByName', 'text', 'kind',
+          'targetDate', 'done', 'pinned', 'createdAt', 'updatedAt'
+        ])
+        && data.pairId == pid
+        && isValidPairId(data.pairId)
+        && isValidId(data.addedByUid)
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 240
+        && data.kind in ['note', 'chore', 'countdown']
+        && isValidOptionalDateStr(data.targetDate)
+        && data.done is bool
+        && data.pinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier A (strictly owner-only): private pay mode, shift premiums, and optional net pay.
+    function isValidPaySettings(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'payMode', 'hourlyRate', 'annualSalary', 'isNetPayEntered',
+          'monthlyNetPay', 'overtimeMultiplier', 'nightPremiumRate', 'weekendPremiumRate',
+          'bankHolidayMultiplier', 'currency', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'payMode', 'hourlyRate', 'annualSalary', 'isNetPayEntered',
+          'monthlyNetPay', 'overtimeMultiplier', 'nightPremiumRate', 'weekendPremiumRate',
+          'bankHolidayMultiplier', 'currency', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.payMode in ['hourly', 'salaried']
+        && data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 10000
+        && data.annualSalary is number && data.annualSalary >= 0 && data.annualSalary <= 10000000
+        && data.isNetPayEntered is bool
+        && data.monthlyNetPay is number && data.monthlyNetPay >= 0 && data.monthlyNetPay <= 1000000
+        && (!data.isNetPayEntered || data.monthlyNetPay > 0)
+        && data.overtimeMultiplier is number && data.overtimeMultiplier >= 1 && data.overtimeMultiplier <= 5
+        && data.nightPremiumRate is number && data.nightPremiumRate >= 0 && data.nightPremiumRate <= 500
+        && data.weekendPremiumRate is number && data.weekendPremiumRate >= 0 && data.weekendPremiumRate <= 500
+        && data.bankHolidayMultiplier is number && data.bankHolidayMultiplier >= 1 && data.bankHolidayMultiplier <= 5
+        && data.currency in ['USD', 'GBP', 'EUR', 'AUD', 'CAD']
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier A (strictly owner-only): private personal savings goal.
+    function isValidSavingsGoal(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'targetAmount', 'currentAmount', 'monthlyContribution',
+          'targetDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'targetAmount', 'currentAmount', 'monthlyContribution',
+          'targetDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 100000000
+        && data.currentAmount is number && data.currentAmount >= 0 && data.currentAmount <= 100000000
+        && data.monthlyContribution is number && data.monthlyContribution >= 0 && data.monthlyContribution <= 1000000
+        && isValidOptionalDateStr(data.targetDate)
+        && data.notes is string && data.notes.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier A (strictly owner-only): private personal shopping list item.
+    function isValidPrivateShoppingItem(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'listName', 'name', 'quantity', 'category', 'checked', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'listName', 'name', 'quantity', 'category', 'checked', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.listName is string && data.listName.size() >= 1 && data.listName.size() <= 50
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.quantity is string && data.quantity.size() <= 30
+        && data.category in ['produce', 'dairy', 'pantry', 'household', 'pharmacy', 'other']
+        && data.checked is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier A (strictly owner-only): private multi-step personal project.
+    function isValidLifeProject(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'status', 'targetDate', 'notes', 'checklist', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'status', 'targetDate', 'notes', 'checklist', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.status in ['active', 'on_hold', 'done']
+        && isValidOptionalDateStr(data.targetDate)
+        && data.notes is string && data.notes.size() <= 800
+        && data.checklist is list
+        && data.checklist.size() <= 25
+        && (
+          data.checklist.size() == 0
+          || (
+            data.checklist[0] is string
+            && data.checklist[0].size() >= 3 && data.checklist[0].size() <= 140
+            && data.checklist[0].matches('^[01]:.{1,138}$')
+            && data.checklist[data.checklist.size() - 1] is string
+            && data.checklist[data.checklist.size() - 1].size() >= 3
+            && data.checklist[data.checklist.size() - 1].size() <= 140
+            && data.checklist[data.checklist.size() - 1].matches('^[01]:.{1,138}$')
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier C (active partnership collaborative): opt-in shared household bill.
+    function isValidSharedBill(data, pid) {
+      return data.keys().hasAll([
+          'pairId', 'addedByUid', 'addedByName', 'title', 'category', 'amount',
+          'dueDate', 'recurring', 'splitMode', 'isPaid', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'pairId', 'addedByUid', 'addedByName', 'title', 'category', 'amount',
+          'dueDate', 'recurring', 'splitMode', 'isPaid', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.pairId == pid
+        && isValidPairId(data.pairId)
+        && isValidId(data.addedByUid)
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000
+        && isValidOptionalDateStr(data.dueDate)
+        && data.recurring in ['none', 'weekly', 'fortnightly', 'monthly']
+        && data.splitMode in ['50_50', 'custom', 'info']
+        && data.isPaid is bool
+        && data.notes is string && data.notes.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Tier C (active partnership collaborative): opt-in shared savings goal.
+    function isValidSharedSavingsGoal(data, pid) {
+      return data.keys().hasAll([
+          'pairId', 'addedByUid', 'addedByName', 'title', 'targetAmount', 'currentAmount',
+          'monthlyContribution', 'targetDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'pairId', 'addedByUid', 'addedByName', 'title', 'targetAmount', 'currentAmount',
+          'monthlyContribution', 'targetDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.pairId == pid
+        && isValidPairId(data.pairId)
+        && isValidId(data.addedByUid)
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 100000000
+        && data.currentAmount is number && data.currentAmount >= 0 && data.currentAmount <= 100000000
+        && data.monthlyContribution is number && data.monthlyContribution >= 0 && data.monthlyContribution <= 1000000
+        && isValidOptionalDateStr(data.targetDate)
+        && data.notes is string && data.notes.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // USER ROOT & SUBCOLLECTIONS
+    // =========================================================================
+    match /users/{uid} {
+      // Strictly private PII & pay settings — Owner ONLY. Never readable by partner.
+      allow get: if isOwner(uid) && isValidId(uid);
+      allow list: if false;
+      allow create: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && isValidUserAccount(incoming(), uid)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && isValidUserAccount(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'themePreference', 'currency',
+          'defaultHourlyRate', 'overtimeMultiplier', 'workPattern',
+          'aiAssistantEnabled', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(uid) && isValidId(uid);
+
+      // -----------------------------------------------------------------------
+      // TIER B (PARTNER-VISIBLE READ-ONLY): AVAILABILITY
+      // -----------------------------------------------------------------------
+      match /partnerAvailability/{docId} {
+        allow get: if isValidId(uid) && docId == 'current'
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow list: if false;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && docId == 'current'
+          && isValidPartnerAvailability(incoming(), uid)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && docId == 'current'
+          && isValidPartnerAvailability(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'status', 'statusUntil', 'label',
+            'homeTimeZone', 'travelBeforeMinutes', 'travelAfterMinutes', 'nightShiftSleepMinutes',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && docId == 'current';
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER B (PARTNER-VISIBLE READ-ONLY): SHIFT TYPES & REPEATING ROTA PATTERN
+      // -----------------------------------------------------------------------
+      match /shiftTypes/{typeId} {
+        allow get: if isValidId(uid) && isValidId(typeId)
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow list: if isValidId(uid)
+          && existing().ownerId == uid
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(typeId)
+          && isValidShiftType(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(typeId)
+          && isValidShiftType(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'code', 'isOff', 'startTime', 'endTime', 'unpaidBreakMinutes', 'color', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(typeId);
+      }
+
+      match /rotaConfig/{docId} {
+        allow get: if isValidId(uid) && docId == 'active'
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow list: if false;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && docId == 'active'
+          && isValidRotaConfig(incoming(), uid)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && docId == 'active'
+          && isValidRotaConfig(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'patternName', 'cycleStartDate', 'cycleDays', 'timeZone', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && docId == 'active';
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER B (PARTNER-VISIBLE READ-ONLY): MULTIPLE DATED ROTA PATTERNS
+      // Stores repeating pattern start/end dates & cycles only — never pay or notes.
+      // -----------------------------------------------------------------------
+      match /rotaPatterns/{patternId} {
+        allow get: if isValidId(uid) && isValidId(patternId)
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow list: if isValidId(uid)
+          && existing().ownerId == uid
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(patternId)
+          && isValidRotaPattern(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(patternId)
+          && isValidRotaPattern(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'patternName', 'effectiveFrom', 'effectiveTo',
+            'cycleStartDate', 'cycleDays', 'timeZone', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(patternId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): SINGLE-DAY OVERRIDES (SWAP/SICK/LEAVE/OT)
+      // -----------------------------------------------------------------------
+      match /dayOverrides/{dateKey} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidDateStr(dateKey);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidDateStr(dateKey)
+          && isValidDayOverride(incoming(), uid, dateKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidDateStr(dateKey)
+          && isValidDayOverride(incoming(), uid, dateKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'overrideType', 'shiftTypeId', 'customLabel', 'startTime',
+            'endTime', 'unpaidBreakMinutes', 'note', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidDateStr(dateKey);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER B (PARTNER-VISIBLE READ-ONLY): INDEPENDENT ONE-OFF / MANUAL SHIFTS
+      // Supports multiple shifts per day and overnight shifts; never holds pay/private notes.
+      // -----------------------------------------------------------------------
+      match /manualShifts/{shiftId} {
+        allow get: if isValidId(uid) && isValidId(shiftId)
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow list: if isValidId(uid)
+          && existing().ownerId == uid
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(shiftId)
+          && isValidManualShift(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(shiftId)
+          && isValidManualShift(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'title', 'code', 'startTime', 'endTime', 'unpaidBreakMinutes', 'color', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(shiftId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER B (PARTNER-VISIBLE READ-ONLY): SHIFT & TRIP TIMES ONLY
+      // -----------------------------------------------------------------------
+      match /partnerShifts/{shiftId} {
+        allow get: if isValidId(uid) && isValidId(shiftId)
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow list: if isValidId(uid)
+          && existing().ownerId == uid
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(shiftId)
+          && isValidPartnerShift(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(shiftId)
+          && isValidPartnerShift(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'kind', 'shiftCategory', 'startAt', 'endAt', 'location',
+            'isAwayFromHome', 'source', 'externalUid', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(shiftId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER B (PARTNER-VISIBLE READ-ONLY): EXPLICITLY SHARED EVENTS/REMINDERS
+      // -----------------------------------------------------------------------
+      match /sharedEvents/{eventId} {
+        allow get: if isValidId(uid) && isValidId(eventId)
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow list: if isValidId(uid)
+          && existing().ownerId == uid
+          && (isOwner(uid) || isLinkedPartner(uid));
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(eventId)
+          && isValidSharedEvent(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(eventId)
+          && isValidSharedEvent(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'kind', 'startAt', 'endAt', 'location', 'sharedNote', 'completed', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(eventId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PRIVATE SHIFT PAY & NOTES
+      // -----------------------------------------------------------------------
+      match /privateShiftDetails/{shiftId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(shiftId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(shiftId)
+          && isValidPrivateShiftDetail(incoming(), uid, shiftId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(uid)/partnerShifts/$(shiftId));
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(shiftId)
+          && isValidPrivateShiftDetail(incoming(), uid, shiftId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().shiftId == existing().shiftId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'hourlyRate', 'overtimeHours', 'overtimeMultiplier',
+            'shiftAllowance', 'estimatedPay', 'privateNotes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(shiftId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PRIVATE EVENTS & REMINDERS
+      // -----------------------------------------------------------------------
+      match /privateEvents/{eventId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(eventId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(eventId)
+          && isValidPrivateEvent(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(eventId)
+          && isValidPrivateEvent(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'kind', 'startAt', 'endAt', 'location', 'notes', 'completed', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(eventId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): SLEEP LOGS
+      // -----------------------------------------------------------------------
+      match /sleepLogs/{logId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(logId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(logId)
+          && isValidSleepLog(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(logId)
+          && isValidSleepLog(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'bedtime', 'wakeTime', 'durationHours', 'quality', 'sleepType', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(logId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): ENERGY & FATIGUE CHECK-INS
+      // -----------------------------------------------------------------------
+      match /wellbeingCheckins/{checkinId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(checkinId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(checkinId)
+          && isValidWellbeingCheckin(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(checkinId)
+          && isValidWellbeingCheckin(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'energyLevel', 'fatigueLevel', 'mood', 'caffeineCutoffOk', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(checkinId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PAY, OVERTIME, BILLS & EXPENSES
+      // -----------------------------------------------------------------------
+      match /moneyEntries/{entryId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(entryId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(entryId)
+          && isValidMoneyEntry(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(entryId)
+          && isValidMoneyEntry(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'title', 'category', 'amount', 'date', 'dueDate', 'isPaid', 'recurring', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(entryId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): MONTHLY BUDGETS
+      // -----------------------------------------------------------------------
+      match /budgets/{budgetId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(budgetId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(budgetId)
+          && isValidBudget(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(budgetId)
+          && isValidBudget(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'monthlyLimit', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(budgetId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PRIVATE TASKS
+      // -----------------------------------------------------------------------
+      match /lifeTasks/{taskId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(taskId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(taskId)
+          && isValidLifeTask(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(taskId)
+          && isValidLifeTask(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'priority', 'dueDate', 'completed', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(taskId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PRIVATE HABITS
+      // -----------------------------------------------------------------------
+      match /habits/{habitId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(habitId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(habitId)
+          && isValidHabit(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(habitId)
+          && isValidHabit(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'targetPerWeek', 'completedDates', 'streakCount', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(habitId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PRIVATE GOALS
+      // -----------------------------------------------------------------------
+      match /goals/{goalId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(goalId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(goalId)
+          && isValidGoal(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(goalId)
+          && isValidGoal(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'targetValue', 'currentValue', 'unit', 'targetDate', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(goalId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PRIVATE NOTES
+      // -----------------------------------------------------------------------
+      match /notes/{noteId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(noteId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(noteId)
+          && isValidPrivateNote(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(noteId)
+          && isValidPrivateNote(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'body', 'pinned', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(noteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): LEARNED ROSTER CODES
+      // -----------------------------------------------------------------------
+      match /rosterCodes/{codeId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(codeId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(codeId)
+          && isValidRosterCode(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(codeId)
+          && isValidRosterCode(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'label', 'isOff', 'isAwayFromHome', 'startTime', 'endTime', 'shiftCategory', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(codeId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): ANNUAL LEAVE ALLOWANCE
+      // -----------------------------------------------------------------------
+      match /leaveAllowance/{docId} {
+        allow get: if isOwner(uid) && isValidId(uid) && docId == 'current';
+        allow list: if false;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && docId == 'current'
+          && isValidLeaveAllowance(incoming(), uid)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && docId == 'current'
+          && isValidLeaveAllowance(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'unit', 'annualAllowance', 'carriedOver',
+            'leaveYearStartMonth', 'leaveYearStartDay', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && docId == 'current';
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): OVERTIME LOGS
+      // -----------------------------------------------------------------------
+      match /overtimeLogs/{logId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(logId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(logId)
+          && isValidOvertimeLog(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(logId)
+          && isValidOvertimeLog(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'label', 'startTime', 'endTime',
+            'minutes', 'multiplier', 'compensation', 'note', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(logId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): EXERCISE PLANS AROUND SHIFTS
+      // -----------------------------------------------------------------------
+      match /exercisePlans/{planId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(planId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(planId)
+          && isValidExercisePlan(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(planId)
+          && isValidExercisePlan(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'title', 'activityType', 'startTime', 'durationMinutes',
+            'intensity', 'shiftContext', 'completed', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(planId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PAY SETTINGS SINGLETON
+      // -----------------------------------------------------------------------
+      match /paySettings/{docId} {
+        allow get: if isOwner(uid) && isValidId(uid) && docId == 'current';
+        allow list: if false;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && docId == 'current'
+          && isValidPaySettings(incoming(), uid)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && docId == 'current'
+          && isValidPaySettings(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'payMode', 'hourlyRate', 'annualSalary', 'isNetPayEntered',
+            'monthlyNetPay', 'overtimeMultiplier', 'nightPremiumRate',
+            'weekendPremiumRate', 'bankHolidayMultiplier', 'currency', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && docId == 'current';
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): SAVINGS GOALS
+      // -----------------------------------------------------------------------
+      match /savingsGoals/{goalId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(goalId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(goalId)
+          && isValidSavingsGoal(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(goalId)
+          && isValidSavingsGoal(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'targetAmount', 'currentAmount', 'monthlyContribution',
+            'targetDate', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(goalId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PRIVATE SHOPPING LISTS
+      // -----------------------------------------------------------------------
+      match /privateShoppingItems/{itemId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(itemId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(itemId)
+          && isValidPrivateShoppingItem(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(itemId)
+          && isValidPrivateShoppingItem(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'listName', 'name', 'quantity', 'category', 'checked', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(itemId);
+      }
+
+      // -----------------------------------------------------------------------
+      // TIER A (STRICTLY PRIVATE — OWNER ONLY): PERSONAL PROJECTS
+      // -----------------------------------------------------------------------
+      match /projects/{projectId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(projectId);
+        allow list: if isOwner(uid) && isValidId(uid) && existing().ownerId == uid;
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(projectId)
+          && isValidLifeProject(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(projectId)
+          && isValidLifeProject(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'status', 'targetDate', 'notes', 'checklist', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(projectId);
+      }
+    }
+
+    // =========================================================================
+    // TIER C: PARTNER INVITATIONS (24-HOUR ONE-TIME CODE + TWO-STEP CONFIRM)
+    // =========================================================================
+    match /partnerInvites/{inviteCode} {
+      // Recipient can look up a single invite ONLY while it is pending & unexpired
+      // (or if they are the inviter/acceptor, or if the doc does not exist).
+      // Prevents unrelated users from reading accepted, confirmed, revoked, or expired invites.
+      allow get: if isSignedIn()
+        && isValidInviteCode(inviteCode)
+        && (
+          resource == null
+          || existing().inviterUid == request.auth.uid
+          || existing().acceptedByUid == request.auth.uid
+          || (existing().status == 'pending' && existing().expiresAt > request.time)
+        );
+      // Inviter can list their created invites; acceptor can list invites awaiting confirmation.
+      allow list: if isSignedIn()
+        && (
+          existing().inviterUid == request.auth.uid
+          || existing().acceptedByUid == request.auth.uid
+        );
+
+      // Invite expires after 24 hours (with 1h clock-skew tolerance ceiling in rules).
+      allow create: if isVerifiedUser()
+        && isValidInviteCode(inviteCode)
+        && isValidPartnerInvite(incoming(), inviteCode)
+        && incoming().inviterUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().acceptedByUid == ''
+        && incoming().acceptedByDisplayName == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().expiresAt <= request.time + duration.value(25, 'h');
+
+      // Two-step mutual consent with Terminal State Locking (confirmed / revoked are immutable).
+      allow update: if isVerifiedUser()
+        && isValidInviteCode(inviteCode)
+        && isValidPartnerInvite(incoming(), inviteCode)
+        && existing().status in ['pending', 'awaiting_confirmation']
+        && incoming().inviteCode == existing().inviteCode
+        && incoming().inviterUid == existing().inviterUid
+        && incoming().inviterDisplayName == existing().inviterDisplayName
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Inviter revokes a pending invite or declines an awaiting_confirmation request
+          (
+            existing().inviterUid == request.auth.uid
+            && incoming().status == 'revoked'
+            && incoming().acceptedByUid == existing().acceptedByUid
+            && incoming().acceptedByDisplayName == existing().acceptedByDisplayName
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          ||
+          // Action 2: Acceptor withdraws their awaiting_confirmation request before inviter confirms
+          (
+            existing().status == 'awaiting_confirmation'
+            && existing().acceptedByUid == request.auth.uid
+            && incoming().status == 'revoked'
+            && incoming().acceptedByUid == existing().acceptedByUid
+            && incoming().acceptedByDisplayName == existing().acceptedByDisplayName
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          ||
+          // Action 3: Partner enters code and accepts -> awaits inviter confirmation (NO partnership yet)
+          (
+            existing().status == 'pending'
+            && existing().inviterUid != request.auth.uid
+            && existing().expiresAt > request.time
+            && incoming().status == 'awaiting_confirmation'
+            && incoming().acceptedByUid == request.auth.uid
+            && incoming().acceptedByDisplayName.size() >= 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'acceptedByUid', 'acceptedByDisplayName', 'updatedAt'
+            ])
+            && !exists(/databases/$(database)/documents/partnerships/$(pairId(existing().inviterUid, request.auth.uid)))
+          )
+          ||
+          // Action 4: Inviter confirms -> atomically marks invite confirmed AND creates active partnership
+          (
+            existing().status == 'awaiting_confirmation'
+            && existing().inviterUid == request.auth.uid
+            && existing().acceptedByUid.size() >= 1
+            && existing().acceptedByUid != request.auth.uid
+            && existing().expiresAt > request.time
+            && incoming().status == 'confirmed'
+            && incoming().acceptedByUid == existing().acceptedByUid
+            && incoming().acceptedByDisplayName == existing().acceptedByDisplayName
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && !exists(/databases/$(database)/documents/partnerships/$(pairId(existing().inviterUid, existing().acceptedByUid)))
+            && existsAfter(/databases/$(database)/documents/partnerships/$(pairId(existing().inviterUid, existing().acceptedByUid)))
+            && getAfter(/databases/$(database)/documents/partnerships/$(pairId(existing().inviterUid, existing().acceptedByUid))).data.inviteCode == inviteCode
+            && getAfter(/databases/$(database)/documents/partnerships/$(pairId(existing().inviterUid, existing().acceptedByUid))).data.status == 'active'
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidInviteCode(inviteCode)
+        && existing().inviterUid == request.auth.uid;
+    }
+
+    // =========================================================================
+    // TIER C: ACTIVE PARTNERSHIPS (MASTER GATE FOR PARTNER ACCESS)
+    // =========================================================================
+    match /partnerships/{pid} {
+      allow get: if isSignedIn()
+        && isValidPairId(pid)
+        && request.auth.uid in existing().members;
+      allow list: if isSignedIn()
+        && request.auth.uid in existing().members;
+
+      // Atomic creation ONLY when the inviter confirms an unexpired invite that the partner already accepted.
+      // Impossible for partner to self-link before inviter confirms, and impossible for inviter to force-link
+      // without the partner first accepting the one-time code.
+      allow create: if isVerifiedUser()
+        && isValidPairId(pid)
+        && isValidPartnership(incoming(), pid)
+        && request.auth.uid in incoming().members
+        && incoming().linkedAt == request.time
+        && exists(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode))
+        && get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.status == 'awaiting_confirmation'
+        && get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.expiresAt > request.time
+        && get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.inviterUid == request.auth.uid
+        && get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.acceptedByUid != request.auth.uid
+        && get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.acceptedByUid in incoming().members
+        && (
+          incoming().userA == get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.inviterUid
+            ? (
+                incoming().userADisplayName == get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.inviterDisplayName
+                && incoming().userBDisplayName == get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.acceptedByDisplayName
+              )
+            : (
+                incoming().userBDisplayName == get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.inviterDisplayName
+                && incoming().userADisplayName == get(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.acceptedByDisplayName
+              )
+        )
+        && getAfter(/databases/$(database)/documents/partnerInvites/$(incoming().inviteCode)).data.status == 'confirmed';
+
+      // Immutable once created; unlink by deleting the document.
+      allow update: if false;
+
+      // Either linked partner can unlink at any time; partner read access stops immediately.
+      allow delete: if isVerifiedUser()
+        && isValidPairId(pid)
+        && request.auth.uid in existing().members;
+
+      // -----------------------------------------------------------------------
+      // SHARED SHOPPING & GROCERY LIST (ACTIVE LINKED PARTNERS ONLY)
+      // -----------------------------------------------------------------------
+      match /shoppingItems/{itemId} {
+        allow get: if isValidId(itemId) && isActivePartnershipMember(pid);
+        allow list: if existing().pairId == pid && isActivePartnershipMember(pid);
+        allow create: if isVerifiedUser()
+          && isValidId(itemId)
+          && isValidShoppingItem(incoming(), pid)
+          && incoming().addedByUid == request.auth.uid
+          && incoming().checked == false
+          && incoming().checkedByName == ''
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isActivePartnershipMember(pid);
+        allow update: if isVerifiedUser()
+          && isValidId(itemId)
+          && isValidShoppingItem(incoming(), pid)
+          && incoming().pairId == existing().pairId
+          && incoming().addedByUid == existing().addedByUid
+          && incoming().addedByName == existing().addedByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'quantity', 'category', 'checked', 'checkedByName', 'updatedAt'
+          ])
+          && isActivePartnershipMember(pid);
+        allow delete: if isVerifiedUser()
+          && isValidId(itemId)
+          && isActivePartnershipMember(pid);
+      }
+
+      // -----------------------------------------------------------------------
+      // SHARED DATE & DAY-OFF IDEAS BUCKET LIST (ACTIVE LINKED PARTNERS ONLY)
+      // -----------------------------------------------------------------------
+      match /coupleIdeas/{ideaId} {
+        allow get: if isValidId(ideaId) && isActivePartnershipMember(pid);
+        allow list: if existing().pairId == pid && isActivePartnershipMember(pid);
+        allow create: if isVerifiedUser()
+          && isValidId(ideaId)
+          && isValidCoupleIdea(incoming(), pid)
+          && incoming().addedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isActivePartnershipMember(pid);
+        allow update: if isVerifiedUser()
+          && isValidId(ideaId)
+          && isValidCoupleIdea(incoming(), pid)
+          && incoming().pairId == existing().pairId
+          && incoming().addedByUid == existing().addedByUid
+          && incoming().addedByName == existing().addedByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'durationBucket', 'notes', 'done', 'updatedAt'
+          ])
+          && isActivePartnershipMember(pid);
+        allow delete: if isVerifiedUser()
+          && isValidId(ideaId)
+          && isActivePartnershipMember(pid);
+      }
+
+      // -----------------------------------------------------------------------
+      // SHARED HOUSEHOLD PINBOARD NOTES & CHORES (ACTIVE LINKED PARTNERS ONLY)
+      // -----------------------------------------------------------------------
+      match /householdNotes/{noteId} {
+        allow get: if isValidId(noteId) && isActivePartnershipMember(pid);
+        allow list: if existing().pairId == pid && isActivePartnershipMember(pid);
+        allow create: if isVerifiedUser()
+          && isValidId(noteId)
+          && isValidHouseholdNote(incoming(), pid)
+          && incoming().addedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isActivePartnershipMember(pid);
+        allow update: if isVerifiedUser()
+          && isValidId(noteId)
+          && isValidHouseholdNote(incoming(), pid)
+          && incoming().pairId == existing().pairId
+          && incoming().addedByUid == existing().addedByUid
+          && incoming().addedByName == existing().addedByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'text', 'kind', 'targetDate', 'done', 'pinned', 'updatedAt'
+          ])
+          && isActivePartnershipMember(pid);
+        allow delete: if isVerifiedUser()
+          && isValidId(noteId)
+          && isActivePartnershipMember(pid);
+      }
+
+      // -----------------------------------------------------------------------
+      // OPT-IN SHARED BILLS (ACTIVE LINKED PARTNERS ONLY)
+      // -----------------------------------------------------------------------
+      match /sharedBills/{billId} {
+        allow get: if isValidId(billId) && isActivePartnershipMember(pid);
+        allow list: if existing().pairId == pid && isActivePartnershipMember(pid);
+        allow create: if isVerifiedUser()
+          && isValidId(billId)
+          && isValidSharedBill(incoming(), pid)
+          && incoming().addedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isActivePartnershipMember(pid);
+        allow update: if isVerifiedUser()
+          && isValidId(billId)
+          && isValidSharedBill(incoming(), pid)
+          && incoming().pairId == existing().pairId
+          && incoming().addedByUid == existing().addedByUid
+          && incoming().addedByName == existing().addedByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              existing().addedByUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'category', 'amount', 'dueDate', 'recurring',
+                'splitMode', 'isPaid', 'notes', 'updatedAt'
+              ])
+            )
+            || (
+              existing().addedByUid != request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'isPaid', 'updatedAt'
+              ])
+            )
+          )
+          && isActivePartnershipMember(pid);
+        allow delete: if isVerifiedUser()
+          && isValidId(billId)
+          && isActivePartnershipMember(pid)
+          && (
+            existing().addedByUid == request.auth.uid
+            || !existsAfter(/databases/$(database)/documents/partnerships/$(pid))
+          );
+      }
+
+      // -----------------------------------------------------------------------
+      // OPT-IN SHARED SAVINGS GOALS (ACTIVE LINKED PARTNERS ONLY)
+      // -----------------------------------------------------------------------
+      match /sharedSavingsGoals/{goalId} {
+        allow get: if isValidId(goalId) && isActivePartnershipMember(pid);
+        allow list: if existing().pairId == pid && isActivePartnershipMember(pid);
+        allow create: if isVerifiedUser()
+          && isValidId(goalId)
+          && isValidSharedSavingsGoal(incoming(), pid)
+          && incoming().addedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isActivePartnershipMember(pid);
+        allow update: if isVerifiedUser()
+          && isValidId(goalId)
+          && isValidSharedSavingsGoal(incoming(), pid)
+          && incoming().pairId == existing().pairId
+          && incoming().addedByUid == existing().addedByUid
+          && incoming().addedByName == existing().addedByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              existing().addedByUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'targetAmount', 'currentAmount', 'monthlyContribution',
+                'targetDate', 'notes', 'updatedAt'
+              ])
+            )
+            || (
+              existing().addedByUid != request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'currentAmount', 'updatedAt'
+              ])
+            )
+          )
+          && isActivePartnershipMember(pid);
+        allow delete: if isVerifiedUser()
+          && isValidId(goalId)
+          && isActivePartnershipMember(pid)
+          && (
+            existing().addedByUid == request.auth.uid
+            || !existsAfter(/databases/$(database)/documents/partnerships/$(pid))
+          );
+      }
+    }
+  }
+}

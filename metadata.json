@@ -1,0 +1,8 @@
+{
+  "name": "Remix ShiftLife",
+  "description": "Your life. Your shifts. Your schedule. A private-by-default shift control centre and partner sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

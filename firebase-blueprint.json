@@ -1,0 +1,2200 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user profile, PII (email), default pay rate, and app preferences. Owner only.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "themePreference": {
+          "type": "string",
+          "enum": ["dark", "light", "system"]
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "GBP", "EUR", "AUD", "CAD"]
+        },
+        "defaultHourlyRate": {
+          "type": "number"
+        },
+        "overtimeMultiplier": {
+          "type": "number"
+        },
+        "workPattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "aiAssistantEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "themePreference",
+        "currency",
+        "defaultHourlyRate",
+        "overtimeMultiplier",
+        "workPattern",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PartnerAvailability": {
+      "title": "PartnerAvailability",
+      "description": "Partner-visible current availability status (working, sleeping, away, free). Separate document from private user profile.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["working", "sleeping", "away", "free"]
+        },
+        "statusUntil": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "homeTimeZone": {
+          "type": "string",
+          "maxLength": 60,
+          "pattern": "^[A-Za-z0-9_/+\\-]+$"
+        },
+        "travelBeforeMinutes": {
+          "type": "number"
+        },
+        "travelAfterMinutes": {
+          "type": "number"
+        },
+        "nightShiftSleepMinutes": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "status",
+        "statusUntil",
+        "label",
+        "updatedAt"
+      ]
+    },
+    "PartnerShift": {
+      "title": "PartnerShift",
+      "description": "Partner-visible shift and trip timing record. Explicitly excludes pay, overtime money, and private notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["shift", "trip"]
+        },
+        "shiftCategory": {
+          "type": "string",
+          "enum": ["day", "night", "swing", "on_call", "travel", "off"]
+        },
+        "startAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "endAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "isAwayFromHome": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "ics", "screenshot"]
+        },
+        "externalUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "kind",
+        "shiftCategory",
+        "startAt",
+        "endAt",
+        "location",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateShiftDetail": {
+      "title": "PrivateShiftDetail",
+      "description": "Owner-only pay, overtime calculation, allowances, and private notes paired with a PartnerShift by shiftId.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shiftId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hourlyRate": {
+          "type": "number"
+        },
+        "overtimeHours": {
+          "type": "number"
+        },
+        "overtimeMultiplier": {
+          "type": "number"
+        },
+        "shiftAllowance": {
+          "type": "number"
+        },
+        "estimatedPay": {
+          "type": "number"
+        },
+        "privateNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "shiftId",
+        "hourlyRate",
+        "overtimeHours",
+        "overtimeMultiplier",
+        "shiftAllowance",
+        "estimatedPay",
+        "privateNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateEvent": {
+      "title": "PrivateEvent",
+      "description": "Owner-only private event or reminder (default for all newly created items).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["event", "date_plan", "reminder"]
+        },
+        "startAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "endAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "kind",
+        "startAt",
+        "endAt",
+        "location",
+        "notes",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedEvent": {
+      "title": "SharedEvent",
+      "description": "Event or reminder explicitly marked as Shared by the owner. Read-only for active linked partner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["event", "date_plan", "reminder"]
+        },
+        "startAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "endAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "sharedNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "kind",
+        "startAt",
+        "endAt",
+        "location",
+        "sharedNote",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SleepLog": {
+      "title": "SleepLog",
+      "description": "Owner-only sleep log entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "bedtime": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10
+        },
+        "wakeTime": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10
+        },
+        "durationHours": {
+          "type": "number"
+        },
+        "quality": {
+          "type": "number"
+        },
+        "sleepType": {
+          "type": "string",
+          "enum": ["night", "day_recovery", "nap"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "bedtime",
+        "wakeTime",
+        "durationHours",
+        "quality",
+        "sleepType",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WellbeingCheckin": {
+      "title": "WellbeingCheckin",
+      "description": "Owner-only energy and fatigue check-in.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "energyLevel": {
+          "type": "number"
+        },
+        "fatigueLevel": {
+          "type": "number"
+        },
+        "mood": {
+          "type": "string",
+          "enum": ["great", "steady", "stretched", "drained"]
+        },
+        "caffeineCutoffOk": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "energyLevel",
+        "fatigueLevel",
+        "mood",
+        "caffeineCutoffOk",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MoneyEntry": {
+      "title": "MoneyEntry",
+      "description": "Owner-only pay, overtime, expense, or bill entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["pay", "overtime", "expense", "bill"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "amount": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "isPaid": {
+          "type": "boolean"
+        },
+        "recurring": {
+          "type": "string",
+          "enum": ["none", "weekly", "fortnightly", "monthly"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "title",
+        "category",
+        "amount",
+        "date",
+        "dueDate",
+        "isPaid",
+        "recurring",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Owner-only monthly budget cap per category.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "monthlyLimit": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "category",
+        "monthlyLimit",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LifeTask": {
+      "title": "LifeTask",
+      "description": "Owner-only personal task.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "priority",
+        "dueDate",
+        "completed",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Habit": {
+      "title": "Habit",
+      "description": "Owner-only private habit tracker with bounded recent completion dates.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "targetPerWeek": {
+          "type": "number"
+        },
+        "completedDates": {
+          "type": "array"
+        },
+        "streakCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "targetPerWeek",
+        "completedDates",
+        "streakCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Goal": {
+      "title": "Goal",
+      "description": "Owner-only private personal goal.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "targetValue": {
+          "type": "number"
+        },
+        "currentValue": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "targetDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "category",
+        "targetValue",
+        "currentValue",
+        "unit",
+        "targetDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateNote": {
+      "title": "PrivateNote",
+      "description": "Owner-only private note or journal entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "body",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PartnerInvite": {
+      "title": "PartnerInvite",
+      "description": "One-time partner invitation keyed by high-entropy inviteCode. Contains no email PII.",
+      "type": "object",
+      "properties": {
+        "inviteCode": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "inviterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviterDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "awaiting_confirmation", "confirmed", "revoked"]
+        },
+        "acceptedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "acceptedByDisplayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "inviteCode",
+        "inviterUid",
+        "inviterDisplayName",
+        "status",
+        "acceptedByUid",
+        "acceptedByDisplayName",
+        "createdAt",
+        "expiresAt",
+        "updatedAt"
+      ]
+    },
+    "Partnership": {
+      "title": "Partnership",
+      "description": "Active two-person partnership document keyed by deterministic sorted pairId (userA_userB). Deleting immediately revokes partner access.",
+      "type": "object",
+      "properties": {
+        "pairId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 257,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userA": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userB": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "members": {
+          "type": "array"
+        },
+        "userADisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userBDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active"]
+        },
+        "linkedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pairId",
+        "userA",
+        "userB",
+        "members",
+        "userADisplayName",
+        "userBDisplayName",
+        "inviteCode",
+        "status",
+        "linkedAt"
+      ]
+    },
+    "ShiftType": {
+      "title": "ShiftType",
+      "description": "Reusable shift definition (e.g. Early, Late, Night, Off) with start/end wall-clock times, colour, and unpaid break.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6
+        },
+        "isOff": {
+          "type": "boolean"
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "unpaidBreakMinutes": {
+          "type": "number"
+        },
+        "color": {
+          "type": "string",
+          "enum": ["amber", "sky", "indigo", "emerald", "rose", "violet", "teal", "slate"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "code",
+        "isOff",
+        "startTime",
+        "endTime",
+        "unpaidBreakMinutes",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RotaConfig": {
+      "title": "RotaConfig",
+      "description": "Repeating shift pattern definition of arbitrary length (1 to 84 days) and cycle start date.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "patternName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "cycleStartDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "cycleDays": {
+          "type": "array"
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "patternName",
+        "cycleStartDate",
+        "cycleDays",
+        "timeZone",
+        "updatedAt"
+      ]
+    },
+    "DayOverride": {
+      "title": "DayOverride",
+      "description": "Strictly private single-day override (swap, sickness, annual leave, overtime) keyed by YYYY-MM-DD without altering the base repeating pattern.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "overrideType": {
+          "type": "string",
+          "enum": ["swap", "sickness", "annual_leave", "overtime"]
+        },
+        "shiftTypeId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "unpaidBreakMinutes": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "overrideType",
+        "shiftTypeId",
+        "customLabel",
+        "startTime",
+        "endTime",
+        "unpaidBreakMinutes",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ManualShift": {
+      "title": "ManualShift",
+      "description": "Independent one-off or irregular shift entry on any date with any start/end time (including overnight) and multiple shifts per day. Never deleted when repeating patterns change.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6
+        },
+        "startTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "endTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "unpaidBreakMinutes": {
+          "type": "number"
+        },
+        "color": {
+          "type": "string",
+          "enum": ["amber", "sky", "indigo", "emerald", "rose", "violet", "teal", "slate"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "title",
+        "code",
+        "startTime",
+        "endTime",
+        "unpaidBreakMinutes",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RosterCode": {
+      "title": "RosterCode",
+      "description": "Owner-only learned roster code meaning (e.g. E1 -> Early 06:00-14:00) used when importing screenshots or calendar files.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_/+\\-\\. ]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "isOff": {
+          "type": "boolean"
+        },
+        "isAwayFromHome": {
+          "type": "boolean"
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "shiftCategory": {
+          "type": "string",
+          "enum": ["day", "night", "swing", "on_call", "travel", "off"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "code",
+        "label",
+        "isOff",
+        "isAwayFromHome",
+        "startTime",
+        "endTime",
+        "shiftCategory",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RotaPattern": {
+      "title": "RotaPattern",
+      "description": "Saved repeating shift pattern with an effective start and optional end date so users can schedule rota changes over time. Partner-readable timing only; no pay or notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "patternName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "effectiveFrom": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "effectiveTo": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "cycleStartDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "cycleDays": {
+          "type": "array"
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[A-Za-z0-9_/+\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "patternName",
+        "effectiveFrom",
+        "effectiveTo",
+        "cycleStartDate",
+        "cycleDays",
+        "timeZone",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaveAllowanceConfig": {
+      "title": "LeaveAllowanceConfig",
+      "description": "Owner-only annual leave allowance, carried-over balance, unit (days or hours), and leave year start date.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["days", "hours"]
+        },
+        "annualAllowance": {
+          "type": "number"
+        },
+        "carriedOver": {
+          "type": "number"
+        },
+        "leaveYearStartMonth": {
+          "type": "number"
+        },
+        "leaveYearStartDay": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "unit",
+        "annualAllowance",
+        "carriedOver",
+        "leaveYearStartMonth",
+        "leaveYearStartDay",
+        "updatedAt"
+      ]
+    },
+    "OvertimeLog": {
+      "title": "OvertimeLog",
+      "description": "Owner-only logged overtime entry with duration, optional times, multiplier, paid or TOIL compensation, and private note.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "minutes": {
+          "type": "number"
+        },
+        "multiplier": {
+          "type": "number"
+        },
+        "compensation": {
+          "type": "string",
+          "enum": ["paid", "toil"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "label",
+        "startTime",
+        "endTime",
+        "minutes",
+        "multiplier",
+        "compensation",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExercisePlan": {
+      "title": "ExercisePlan",
+      "description": "Owner-only exercise or movement session planned around upcoming shifts. Never visible to a partner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "activityType": {
+          "type": "string",
+          "enum": ["walk", "run", "gym", "yoga", "cycle", "swim", "home", "other"]
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "durationMinutes": {
+          "type": "number"
+        },
+        "intensity": {
+          "type": "string",
+          "enum": ["gentle", "moderate", "strong"]
+        },
+        "shiftContext": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "title",
+        "activityType",
+        "startTime",
+        "durationMinutes",
+        "intensity",
+        "shiftContext",
+        "completed",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShoppingItem": {
+      "title": "ShoppingItem",
+      "description": "Shared grocery or shopping list item accessible collaboratively by both active members of a partnership.",
+      "type": "object",
+      "properties": {
+        "pairId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 257,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "quantity": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "category": {
+          "type": "string",
+          "enum": ["produce", "dairy", "pantry", "household", "pharmacy", "other"]
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "checkedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pairId",
+        "addedByUid",
+        "addedByName",
+        "name",
+        "quantity",
+        "category",
+        "checked",
+        "checkedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoupleIdea": {
+      "title": "CoupleIdea",
+      "description": "Shared date or day-off bucket list idea accessible collaboratively by both active members of a partnership.",
+      "type": "object",
+      "properties": {
+        "pairId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 257,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["food", "outdoors", "at_home", "day_trip", "treat"]
+        },
+        "durationBucket": {
+          "type": "string",
+          "enum": ["quick", "half_day", "full_day"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pairId",
+        "addedByUid",
+        "addedByName",
+        "title",
+        "category",
+        "durationBucket",
+        "notes",
+        "done",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HouseholdNote": {
+      "title": "HouseholdNote",
+      "description": "Shared household pinboard note, chore, or countdown accessible collaboratively by both active members of a partnership.",
+      "type": "object",
+      "properties": {
+        "pairId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 257,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["note", "chore", "countdown"]
+        },
+        "targetDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pairId",
+        "addedByUid",
+        "addedByName",
+        "text",
+        "kind",
+        "targetDate",
+        "done",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaySettings": {
+      "title": "PaySettings",
+      "description": "Strictly private hourly or salaried pay settings, overtime multiplier, shift premium rates, and optional entered monthly net pay. Owner only.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "payMode": {
+          "type": "string",
+          "enum": ["hourly", "salaried"]
+        },
+        "hourlyRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "annualSalary": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "isNetPayEntered": {
+          "type": "boolean"
+        },
+        "monthlyNetPay": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "overtimeMultiplier": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "nightPremiumRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "weekendPremiumRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "bankHolidayMultiplier": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "GBP", "EUR", "AUD", "CAD"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "payMode",
+        "hourlyRate",
+        "annualSalary",
+        "isNetPayEntered",
+        "monthlyNetPay",
+        "overtimeMultiplier",
+        "nightPremiumRate",
+        "weekendPremiumRate",
+        "bankHolidayMultiplier",
+        "currency",
+        "updatedAt"
+      ]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Strictly private personal savings goal. Owner only unless explicitly shared as a SharedSavingsGoal.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "targetAmount": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000000
+        },
+        "currentAmount": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000000
+        },
+        "monthlyContribution": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "targetDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "targetAmount",
+        "currentAmount",
+        "monthlyContribution",
+        "targetDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateShoppingItem": {
+      "title": "PrivateShoppingItem",
+      "description": "Strictly private personal shopping list item. Owner only unless explicitly shared to the active partnership shoppingItems collection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "listName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "quantity": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "category": {
+          "type": "string",
+          "enum": ["produce", "dairy", "pantry", "household", "pharmacy", "other"]
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "listName",
+        "name",
+        "quantity",
+        "category",
+        "checked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LifeProject": {
+      "title": "LifeProject",
+      "description": "Strictly private multi-step personal project with checklist steps. Owner only.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "on_hold", "done"]
+        },
+        "targetDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "checklist": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 140,
+            "pattern": "^[01]:.{1,138}$"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "status",
+        "targetDate",
+        "notes",
+        "checklist",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedBill": {
+      "title": "SharedBill",
+      "description": "Opt-in shared bill accessible collaboratively by both active members of a partnership.",
+      "type": "object",
+      "properties": {
+        "pairId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 257,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "amount": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "recurring": {
+          "type": "string",
+          "enum": ["none", "weekly", "fortnightly", "monthly"]
+        },
+        "splitMode": {
+          "type": "string",
+          "enum": ["50_50", "custom", "info"]
+        },
+        "isPaid": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pairId",
+        "addedByUid",
+        "addedByName",
+        "title",
+        "category",
+        "amount",
+        "dueDate",
+        "recurring",
+        "splitMode",
+        "isPaid",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedSavingsGoal": {
+      "title": "SharedSavingsGoal",
+      "description": "Opt-in shared savings goal accessible collaboratively by both active members of a partnership.",
+      "type": "object",
+      "properties": {
+        "pairId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 257,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "targetAmount": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000000
+        },
+        "currentAmount": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000000
+        },
+        "monthlyContribution": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "targetDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pairId",
+        "addedByUid",
+        "addedByName",
+        "title",
+        "targetAmount",
+        "currentAmount",
+        "monthlyContribution",
+        "targetDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Strictly private user profile and pay defaults. Owner only."
+    },
+    "/users/{uid}/shiftTypes/{typeId}": {
+      "schema": { "$ref": "#/entities/ShiftType" },
+      "description": "User shift type definitions (Early, Late, Night, Off). Owner R/W, active linked partner Read-Only."
+    },
+    "/users/{uid}/rotaConfig/{docId}": {
+      "schema": { "$ref": "#/entities/RotaConfig" },
+      "description": "Active repeating shift pattern config (docId == 'active'). Owner R/W, active linked partner Read-Only."
+    },
+    "/users/{uid}/dayOverrides/{dateKey}": {
+      "schema": { "$ref": "#/entities/DayOverride" },
+      "description": "Strictly private single-day overrides (swap, sickness, annual leave, overtime). Owner only."
+    },
+    "/users/{uid}/manualShifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/ManualShift" },
+      "description": "Independent one-off or irregular shifts (supports multiple shifts per day and overnight). Owner R/W, active linked partner Read-Only."
+    },
+    "/users/{uid}/partnerAvailability/{docId}": {
+      "schema": { "$ref": "#/entities/PartnerAvailability" },
+      "description": "Partner-visible current availability document (docId == 'current'). Owner R/W, active linked partner Read-Only."
+    },
+    "/users/{uid}/partnerShifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/PartnerShift" },
+      "description": "Partner-visible shift and trip times only. Owner R/W, active linked partner Read-Only."
+    },
+    "/users/{uid}/privateShiftDetails/{shiftId}": {
+      "schema": { "$ref": "#/entities/PrivateShiftDetail" },
+      "description": "Strictly private shift pay, overtime, and personal notes. Owner only."
+    },
+    "/users/{uid}/privateEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/PrivateEvent" },
+      "description": "Strictly private events and reminders (default). Owner only."
+    },
+    "/users/{uid}/sharedEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SharedEvent" },
+      "description": "Events and reminders explicitly marked Shared. Owner R/W, active linked partner Read-Only."
+    },
+    "/users/{uid}/sleepLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SleepLog" },
+      "description": "Strictly private sleep logs. Owner only."
+    },
+    "/users/{uid}/wellbeingCheckins/{checkinId}": {
+      "schema": { "$ref": "#/entities/WellbeingCheckin" },
+      "description": "Strictly private energy and fatigue ratings. Owner only."
+    },
+    "/users/{uid}/moneyEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/MoneyEntry" },
+      "description": "Strictly private pay, overtime, expenses, and bills. Owner only."
+    },
+    "/users/{uid}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Strictly private monthly category budgets. Owner only."
+    },
+    "/users/{uid}/lifeTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/LifeTask" },
+      "description": "Strictly private personal tasks. Owner only."
+    },
+    "/users/{uid}/habits/{habitId}": {
+      "schema": { "$ref": "#/entities/Habit" },
+      "description": "Strictly private habits. Owner only."
+    },
+    "/users/{uid}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/Goal" },
+      "description": "Strictly private personal goals. Owner only."
+    },
+    "/users/{uid}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/PrivateNote" },
+      "description": "Strictly private notes. Owner only."
+    },
+    "/users/{uid}/rosterCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/RosterCode" },
+      "description": "Strictly private learned roster code dictionary for screenshot and calendar import. Owner only."
+    },
+    "/users/{uid}/rotaPatterns/{patternId}": {
+      "schema": { "$ref": "#/entities/RotaPattern" },
+      "description": "Saved repeating shift patterns with effectiveFrom and optional effectiveTo dates. Owner R/W, active linked partner Read-Only."
+    },
+    "/users/{uid}/leaveAllowance/{docId}": {
+      "schema": { "$ref": "#/entities/LeaveAllowanceConfig" },
+      "description": "Strictly private annual leave allowance and leave year settings (docId == 'current'). Owner only."
+    },
+    "/users/{uid}/overtimeLogs/{logId}": {
+      "schema": { "$ref": "#/entities/OvertimeLog" },
+      "description": "Strictly private logged overtime hours, multipliers, and notes. Owner only."
+    },
+    "/users/{uid}/exercisePlans/{planId}": {
+      "schema": { "$ref": "#/entities/ExercisePlan" },
+      "description": "Strictly private exercise and movement plans scheduled around shifts. Owner only."
+    },
+    "/users/{uid}/paySettings/{docId}": {
+      "schema": { "$ref": "#/entities/PaySettings" },
+      "description": "Strictly private pay configuration (docId == 'current'): hourly/salaried mode, overtime multiplier, shift premium rates, and optional entered monthly net pay. Owner only."
+    },
+    "/users/{uid}/savingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Strictly private personal savings goals. Owner only."
+    },
+    "/users/{uid}/privateShoppingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/PrivateShoppingItem" },
+      "description": "Strictly private personal shopping list items. Owner only."
+    },
+    "/users/{uid}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/LifeProject" },
+      "description": "Strictly private personal multi-step projects. Owner only."
+    },
+    "/partnerInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/PartnerInvite" },
+      "description": "One-time partner invitation records."
+    },
+    "/partnerships/{pairId}": {
+      "schema": { "$ref": "#/entities/Partnership" },
+      "description": "Active two-person partnership Master Gate. Deleting revokes partner access immediately."
+    },
+    "/partnerships/{pairId}/shoppingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "Shared grocery and shopping list items editable by both active linked partners. Access revoked immediately upon unlinking."
+    },
+    "/partnerships/{pairId}/coupleIdeas/{ideaId}": {
+      "schema": { "$ref": "#/entities/CoupleIdea" },
+      "description": "Shared date and day-off ideas bucket list editable by both active linked partners. Access revoked immediately upon unlinking."
+    },
+    "/partnerships/{pairId}/householdNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/HouseholdNote" },
+      "description": "Shared household pinboard notes, chores, and couple countdowns editable by both active linked partners. Access revoked immediately upon unlinking."
+    },
+    "/partnerships/{pairId}/sharedBills/{billId}": {
+      "schema": { "$ref": "#/entities/SharedBill" },
+      "description": "Opt-in shared bills visible to both active linked partners. Partner can mark paid; only the creator can edit bill terms or delete/unshare. Access revoked immediately upon unlinking."
+    },
+    "/partnerships/{pairId}/sharedSavingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SharedSavingsGoal" },
+      "description": "Opt-in shared savings goals visible to both active linked partners. Partner can add progress contributions; only the creator can edit goal terms or delete/unshare. Access revoked immediately upon unlinking."
+    }
+  }
+}
